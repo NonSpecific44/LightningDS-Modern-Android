@@ -451,4 +451,5 @@
     <string name="status_searching">正在搜索…</string>
     <string name="status_offline">无法连接</string>
     <string name="status_no_wifi">未连接 Wi-Fi</string>
+    <string name="show_tracklist">显示曲目列表</string>
 </resources>

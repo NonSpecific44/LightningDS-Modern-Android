@@ -37,6 +37,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -241,6 +242,94 @@ fun LocalPlaylistScreen(id: String) {
                     menu = queueActions({ listOf(t) }, extra = listOf(MenuAction(stringResource(R.string.remove), Icons.Default.Delete) { c.playlists.removeTrack(p.id, i) })),
                 )
             }
+        }
+    }
+}
+
+/**
+ * The playing album when it isn't in the library or a streaming service, e.g. a CD playing on
+ * the device: built from the player's queue, with the same features as a saved album (play,
+ * shuffle, play from a track, add to queue or a playlist, save to the collection).
+ */
+@Composable
+fun NowPlayingAlbumScreen() {
+    val c = LocalController.current
+    val state by c.rendererState.collectAsStateCompat()
+    val renderer by c.renderer.collectAsStateCompat()
+    val collection by c.collection.albums.collectAsStateCompat()
+    val s = state ?: return EmptyState(Icons.Default.MusicNote, stringResource(R.string.nothing_playing))
+    val current = s.track
+    val ids = s.queueIds
+    var entries by remember { mutableStateOf<List<com.lightningds.core.renderer.QueueEntry>?>(null) }
+    LaunchedEffect(renderer, ids) {
+        val r = renderer ?: return@LaunchedEffect
+        val known = entries.orEmpty().associateBy { it.id }
+        val missing = ids.filter { it !in known }
+        val fetched = if (missing.isEmpty()) emptyList()
+        else runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { r.readQueue(missing) } }.getOrDefault(emptyList())
+        val all = known + fetched.associateBy { it.id }
+        entries = ids.mapNotNull { all[it] }
+    }
+    // The queue only describes the album when it is what's playing (not e.g. an input).
+    val src = s.currentSource
+    val fromQueue = src == null || src.isPlaylist
+    val loaded = if (fromQueue) entries ?: return LoadingBox() else emptyList()
+    // The album's tracks: queue entries from the same album as the playing track (the whole
+    // queue when the album has no name), falling back to just the playing track.
+    val albumName = current?.album?.trim().orEmpty()
+    val albumEntries = (if (albumName.isEmpty()) loaded else loaded.filter { it.track.album?.trim().equals(albumName, ignoreCase = true) })
+        .ifEmpty { listOfNotNull(current?.let { com.lightningds.core.renderer.QueueEntry(s.currentId, it) }) }
+    if (albumEntries.isEmpty()) return EmptyState(Icons.Default.MusicNote, stringResource(R.string.nothing_playing))
+    val tracks = albumEntries.map { it.track }
+    val artist = current?.albumArtist ?: tracks.mapNotNull { it.albumArtist ?: it.artist }.distinct().singleOrNull() ?: current?.displayArtist
+    val title = albumName.ifEmpty { stringResource(R.string.now_playing) }
+    val art = current?.albumArtUri ?: tracks.firstNotNullOfOrNull { it.albumArtUri }
+    val album = remember(title, artist, tracks) {
+        com.lightningds.core.library.Album(
+            id = "queue:" + (artist.orEmpty() + "|" + title).lowercase(),
+            title = title,
+            artist = artist,
+            genre = tracks.firstNotNullOfOrNull { it.genre },
+            date = tracks.firstNotNullOfOrNull { it.date },
+            artUri = art,
+            tracks = tracks,
+            addedAt = System.currentTimeMillis(),
+        )
+    }
+    val starred = collection.any { it.id == album.id && it.title == album.title }
+    val multiDisc = tracks.map { it.discNumber }.distinct().size > 1
+    DetailLayout(
+        art = art,
+        title = title,
+        subtitle = artist,
+        info = listOfNotNull(album.year, album.genre, stringResource(R.string.album_info, com.lightningds.app.ui.components.pluralSongs(tracks.size), minutes(tracks))).joinToString(" · "),
+        tracks = tracks,
+        headerActions = {
+            IconButton(onClick = { c.collection.toggle(album) }) {
+                Icon(
+                    if (starred) Icons.Default.Star else Icons.Default.StarBorder,
+                    stringResource(if (starred) R.string.remove_from_collection else R.string.add_to_collection),
+                    tint = if (starred) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            com.lightningds.app.ui.components.OverflowMenu(queueActions({ tracks }))
+        },
+    ) {
+        itemsIndexed(albumEntries, key = { i, e -> "$i:${e.id}" }) { i, e ->
+            val t = e.track
+            if (multiDisc && (i == 0 || tracks[i - 1].discNumber != t.discNumber)) {
+                Text("CD ${t.discNumber}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
+            }
+            val artistsDiffer = t.artist != null && t.artist != artist
+            TrackRow(
+                t,
+                // Already in the player's queue: just jump to it.
+                onClick = { c.command { playQueueId(e.id) } },
+                index = if (t.trackNumber > 0) t.trackNumber else i + 1,
+                playing = e.id == s.currentId,
+                subtitle = listOfNotNull(t.artist.takeIf { artistsDiffer }, t.qualityLabel).joinToString(" · "),
+                menu = queueActions({ listOf(t) }),
+            )
         }
     }
 }

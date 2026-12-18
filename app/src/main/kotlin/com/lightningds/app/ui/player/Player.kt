@@ -294,9 +294,13 @@ private fun NowPlayingDetails(
                 Text(it, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             AlbumLink(info.album, albumRoute)
-        } else if (info.subtitle.isNotBlank()) {
-            Spacer(Modifier.height(2.dp))
-            Text(info.subtitle, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        } else {
+            if (info.subtitle.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(info.subtitle, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            // No album name (e.g. a CD the device couldn't identify): still offer the track list.
+            if (albumRoute == NOW_PLAYING_ALBUM_ROUTE) AlbumLink(stringResource(R.string.show_tracklist), albumRoute)
         }
         if (showQuality) QualityChips(s, compact)
 
@@ -367,6 +371,10 @@ private fun NowPlayingDetails(
     }
 }
 
+/** Album page built from the player's queue (for albums not in the library or a service). */
+const val NOW_PLAYING_ALBUM_ROUTE = "nowplaying/album"
+
+/** Where tapping the album name goes: library album, streaming album, or the queue's album. */
 @Composable
 private fun albumRouteFor(s: RendererState): String? {
     val c = LocalController.current
@@ -376,13 +384,16 @@ private fun albumRouteFor(s: RendererState): String? {
     val library by c.library.collectAsStateCompat()
     return remember(track, library) {
         val uri = track.uri ?: s.trackUri
-        if (uri != null && uri.startsWith("Streaming://", ignoreCase = true)) {
+        val known = if (uri != null && uri.startsWith("Streaming://", ignoreCase = true)) {
             val service = uri.substringAfter("://").substringBefore('?')
             track.parentId.takeIf { it.isNotBlank() && it != "0" && service.isNotBlank() }
                 ?.let { com.lightningds.app.ui.streaming.StreamRoutes.album(c.streamingService(service).name, it) }
         } else {
             c.libraryAlbumFor(track)?.let { com.lightningds.app.ui.library.Routes.album(it.id) }
         }
+        // Anything else in the queue (a CD playing on the device, another app's files...):
+        // an album page built from the queue.
+        known ?: NOW_PLAYING_ALBUM_ROUTE.takeIf { s.queueSupported }
     }
 }
 

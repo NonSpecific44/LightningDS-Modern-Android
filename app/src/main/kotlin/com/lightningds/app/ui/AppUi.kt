@@ -236,6 +236,7 @@ private fun titleFor(route: String?, entry: NavBackStackEntry?): String = when {
     route == "search" -> stringResource(R.string.nav_search)
     route == "settings" -> stringResource(R.string.nav_settings)
     route == "player" -> stringResource(R.string.now_playing)
+    route == com.lightningds.app.ui.player.NOW_PLAYING_ALBUM_ROUTE -> stringResource(R.string.now_playing)
     route == "queue" -> stringResource(R.string.queue)
     route == "setup" -> stringResource(R.string.setup_guide)
     route == "library/missing" -> stringResource(R.string.missing_info_title)
@@ -268,6 +269,7 @@ private fun AppNavHost(nav: androidx.navigation.NavHostController, expanded: Boo
         composable("queue") { QueueContent(Modifier.fillMaxSize()) }
         composable("setup") { SetupGuide(onFinish = { navigator.back() }) }
         composable("album/{id}") { AlbumScreen(it.arg("id")) }
+        composable(com.lightningds.app.ui.player.NOW_PLAYING_ALBUM_ROUTE) { com.lightningds.app.ui.library.NowPlayingAlbumScreen() }
         composable("edit/album/{id}") { com.lightningds.app.ui.library.EditAlbumScreen(it.arg("id")) }
         composable("library/missing") { com.lightningds.app.ui.library.MissingInfoScreen() }
         composable("edit/files/{id}") { com.lightningds.app.ui.library.WriteFilesScreen(it.arg("id")) }
